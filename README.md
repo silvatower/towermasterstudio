@@ -13,13 +13,7 @@ into real Sega Master System ROMs you can play in the built-in emulator or on or
 
 **Windows (x64)**
 
-Install with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
-
-```powershell
-winget install Silvatower.TowerMaster
-```
-
-Or grab the latest build directly:
+Grab the latest build:
 
 👉 **[Download the latest release](https://github.com/silvatower/towermasterstudio/releases/latest)** —
 unzip anywhere and run `TowerMaster.exe`. It's portable: no installer, nothing to set up.
@@ -45,7 +39,7 @@ unzip anywhere and run `TowerMaster.exe`. It's portable: no installer, nothing t
 TowerMaster is a standalone Windows desktop app built on a from-scratch, dependency-free Sega Master System
 toolchain. This repository hosts the public releases and website.
 
-New releases are published here automatically. To install, use the winget command or the download link above.
+New releases are published here automatically. To install, use the download link above.
 
 ---
 
