@@ -50,25 +50,56 @@ sleep 1; pid=$(pgrep -f "$exe" | head -1)
 if [ -z "$pid" ]; then say "finder: did not start"; failed=1
 else watch "$pid" 45 finder || failed=1; pkill -f "$exe"; sleep 3; fi
 
-# 4. Started directly, so its output and exit code are kept, then typed into: the command palette is a text field.
-"$exe" > "$out/typing-output.txt" 2>&1 & pid=$!
-if watch "$pid" 12 typing; then
-  osascript -e 'tell application "System Events"' \
-            -e 'set frontmost of (first process whose unix id is '"$pid"') to true' -e 'delay 1' \
-            -e 'keystroke "k" using command down' -e 'delay 2' -e 'keystroke "new project"' -e 'end tell' \
-            > "$out/typing-script.txt" 2>&1 || say "typing: macOS did not allow the test to type: $(cat "$out/typing-script.txt")"
-  watch "$pid" 20 typed || failed=1
-else failed=1; fi
-if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" 2>/dev/null
-else wait "$pid"; say "typing: exit code $?"; fi
+# 4. Started directly, so its output and exit code are kept, then used: make a project, search, build and play it.
+settings="$HOME/Library/Application Support/TowerMaster"; games="$HOME/Documents/MacCheck"
+mkdir -p "$settings" "$games"
+printf '{"LastProjectFolder":"%s","lastProjectFolder":"%s"}' "$games" "$games" > "$settings/settings.json"
 
-# 5. What macOS and the Studio wrote down about it. A crash report takes a moment to appear.
+# Runs AppleScript lines against the Studio's process. $1 = step name, the rest = lines inside its "tell process".
+act() {
+  local step=$1 line args=(); shift
+  for line in "$@"; do args+=(-e "$line"); done
+  osascript -e 'tell application "System Events"' -e "tell (first process whose unix id is $pid)" -e 'set frontmost to true' \
+    "${args[@]}" -e 'end tell' -e 'end tell' >> "$out/using-it-script.txt" 2>&1 || say "using it: step '$step' could not be done"
+  sleep 2; shot "use-$step"
+  kill -0 "$pid" 2>/dev/null || { say "using it: CLOSED BY ITSELF at step '$step'"; return 1; }
+}
+# Clicks the first button with a given name, wherever it is in the front window.
+button() { echo "repeat with e in (get entire contents of window 1)"; echo "if class of e is button and name of e is \"$1\" then"
+           echo "click e"; echo "exit repeat"; echo "end if"; echo "end repeat"; }
+press() { local lines=() l; while IFS= read -r l; do lines+=("$l"); done < <(button "$2"); act "$1" "${lines[@]}"; }
+
+use_it() {
+  press 1-new-project "New Project…" &&
+  act 2-name 'keystroke "MacCheck"' &&
+  press 3-create "Create" &&
+  act 4-search 'keystroke "k" using command down' 'delay 2' 'keystroke "palette"' &&
+  act 5-close-search 'key code 53' &&
+  act 6-build-and-play 'key code 96' &&
+  watch "$pid" 25 playing
+}
+"$exe" > "$out/using-it-output.txt" 2>&1 & pid=$!
+if watch "$pid" 12 direct; then use_it || failed=1; else failed=1; fi
+[ -d "$games/MacCheck" ] && say "using it: the project was made" || say "using it: NO PROJECT was made (look at the screenshots)"
+if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" 2>/dev/null
+else wait "$pid"; say "using it: exit code $?"; fi
+
+# 5. Downloaded with a browser: macOS marks the file and, as the Studio is not notarized, shows its warning. That is
+# expected; the words matter ("could not verify" can be allowed in System Settings, "is damaged" cannot).
+mkdir "$work/downloaded"
+ditto -x -k "$work/$zip" "$work/downloaded"
+xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$work/downloaded/TowerMaster.app"
+open "$work/downloaded/TowerMaster.app" > "$out/downloaded.txt" 2>&1; sleep 12; shot downloaded
+pgrep -fl "downloaded/TowerMaster.app" > /dev/null && say "downloaded copy: opened" || say "downloaded copy: macOS held it back (see downloaded.png)"
+pkill -f "downloaded/TowerMaster.app"
+
+# 6. What macOS and the Studio wrote down about it. A crash report takes a moment to appear.
 sleep 10
 for r in "$reports"/TowerMaster*; do [ -e "$r" ] && { cp "$r" "$out/"; say "Crash report: $(basename "$r")"; failed=1; }; done
 cp -R "$HOME/Library/Application Support/TowerMaster/logs" "$out/studio-logs" 2>/dev/null && say "The Studio wrote its own crash log."
 log show --last 5m --style compact --predicate 'process == "TowerMaster" OR eventMessage CONTAINS "TowerMaster"' \
   2>/dev/null | tail -3000 > "$out/system-log.txt"
-[ -s "$out/typing-output.txt" ] && { echo "--- the Studio's output"; tail -60 "$out/typing-output.txt"; }
+[ -s "$out/using-it-output.txt" ] && { echo "--- the Studio's output"; tail -60 "$out/using-it-output.txt"; }
 rm -rf "$work"
 [ $failed -eq 0 ] && say "RESULT: the Studio stays open" || say "RESULT: PROBLEM FOUND"
 exit $failed
