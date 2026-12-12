@@ -64,18 +64,32 @@ act() {
   sleep 2; shot "use-$step"
   kill -0 "$pid" 2>/dev/null || { say "using it: CLOSED BY ITSELF at step '$step'"; return 1; }
 }
-# Clicks the first button with a given name, wherever it is in the front window.
-button() { echo "repeat with e in (get entire contents of window 1)"; echo "if class of e is button and name of e is \"$1\" then"
-           echo "click e"; echo "exit repeat"; echo "end if"; echo "end repeat"; }
-press() { local lines=() l; while IFS= read -r l; do lines+=("$l"); done < <(button "$2"); act "$1" "${lines[@]}"; }
+# Clicks with the real mouse pointer, like a person: asking the accessibility system to press a button instead also
+# presses disabled ones, which closes the Studio (an Avalonia fault no mouse can reach).
+# $1 = step name, $2 = class of the thing to click (button, text field), $3 = its name, or "" for the first one.
+press() {
+  local at
+  at=$(osascript -e 'tell application "System Events"' -e "tell (first process whose unix id is $pid)" -e 'set frontmost to true' \
+    -e 'repeat with e in (get entire contents of window 1)' -e "if class of e is $2 and (\"$3\" is \"\" or name of e is \"$3\") then" \
+    -e 'set p to position of e' -e 'set s to size of e' \
+    -e 'return ((item 1 of p) + (item 1 of s) div 2 as text) & " " & ((item 2 of p) + (item 2 of s) div 2 as text)' \
+    -e 'end if' -e 'end repeat' -e 'end tell' -e 'end tell' 2>> "$out/using-it-script.txt")
+  [ -n "$at" ] || { say "using it: step '$1' found no $2 '$3'"; shot "use-$1"; return 1; }
+  osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); function run(a) { const p = $.CGPointMake(+a[0], +a[1]);
+    for (const e of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+      $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), e, p, $.kCGMouseButtonLeft)); delay(0.15); } }' $at \
+    >> "$out/using-it-script.txt" 2>&1
+  act "$1" 'delay 0.1'
+}
 
 use_it() {
-  press 1-new-project "New Project…" &&
-  act 2-name 'keystroke "MacCheck"' &&
-  press 3-create "Create" &&
-  act 4-search 'keystroke "k" using command down' 'delay 2' 'keystroke "palette"' &&
-  act 5-close-search 'key code 53' &&
-  act 6-build-and-play 'key code 96' &&
+  press 1-new-project button "New Project…" &&
+  press 2-name-box "text field" "" &&
+  act 3-name 'keystroke "MacCheck"' &&
+  press 4-create button "Create" &&
+  act 5-search 'keystroke "k" using command down' 'delay 2' 'keystroke "palette"' &&
+  act 6-close-search 'key code 53' &&
+  act 7-build-and-play 'key code 96' &&
   watch "$pid" 25 playing
 }
 "$exe" > "$out/using-it-output.txt" 2>&1 & pid=$!
@@ -89,8 +103,9 @@ else wait "$pid"; say "using it: exit code $?"; fi
 mkdir "$work/downloaded"
 ditto -x -k "$work/$zip" "$work/downloaded"
 xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$work/downloaded/TowerMaster.app"
-open "$work/downloaded/TowerMaster.app" > "$out/downloaded.txt" 2>&1; sleep 12; shot downloaded
-pgrep -fl "downloaded/TowerMaster.app" > /dev/null && say "downloaded copy: opened" || say "downloaded copy: macOS held it back (see downloaded.png)"
+open "$work/downloaded/TowerMaster.app" > "$out/downloaded.txt" 2>&1 & opener=$!   # waits for an answer to the warning
+sleep 15; shot downloaded; kill $opener 2>/dev/null
+pgrep -fl "downloaded/TowerMaster.app" > /dev/null && say "downloaded copy: started (the warning may still be up, see downloaded.png)" || say "downloaded copy: macOS held it back (see downloaded.png)"
 pkill -f "downloaded/TowerMaster.app"
 
 # 6. What macOS and the Studio wrote down about it. A crash report takes a moment to appear.
