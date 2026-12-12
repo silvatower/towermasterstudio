@@ -1,0 +1,46 @@
+name: Check the Studio on a Mac
+
+# Opens a released TowerMaster Studio on real Macs, uses it for a minute and keeps the screenshots, logs and crash
+# reports. It only uses the public download.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to check, e.g. v0.1.126"
+        required: true
+
+permissions:
+  contents: read
+
+run-name: Check ${{ inputs.tag }} on a Mac
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macOS 27, image: xcode-27 }
+          - { mac: macOS 26, image: macos-26 }
+          - { mac: macOS 15, image: macos-15 }
+    name: ${{ matrix.mac }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open the Studio and use it
+        env:
+          TAG: ${{ inputs.tag }}
+        run: bash mac-check/check-studio.sh "$TAG" result
+
+      - name: Summary
+        if: always()
+        run: '[ -f result/summary.txt ] && { echo "### ${{ matrix.mac }}"; echo "~~~"; cat result/summary.txt; echo "~~~"; } >> "$GITHUB_STEP_SUMMARY"'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.image }}
+          path: result
+          if-no-files-found: ignore
